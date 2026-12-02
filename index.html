@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Convert a Google Authenticator export QR into a TXT key file for sym2fa.">
+  <title>sym2fa key export</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="hero">
+    <p class="brand">resymbian</p>
+    <h1>sym2fa</h1>
+    <p class="lead">Move your Google Authenticator accounts to sym2fa without typing secrets.</p>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="scan-title">
+      <h2 id="scan-title">1. Scan the export QR</h2>
+      <p class="muted">
+        In Google Authenticator: <strong>Transfer accounts → Export accounts</strong>.
+        If the export shows several QR codes, scan them one after another; the
+        accounts are added together.
+      </p>
+      <div class="actions">
+        <button type="button" id="scan-button" class="primary">Open camera</button>
+        <label class="button file-button">
+          Upload an image
+          <input type="file" id="file-input" accept="image/*">
+        </label>
+      </div>
+      <p class="muted small">
+        Camera access requires a secure context: this page is served over HTTPS
+        by GitHub Pages, or you can use <code>localhost</code> during development.
+      </p>
+      <div id="camera-wrap" class="camera-wrap" hidden>
+        <video id="camera" playsinline autoplay muted></video>
+        <p class="muted small">Point the camera at the QR code. It is detected automatically.</p>
+        <button type="button" id="stop-button" class="ghost">Stop camera</button>
+      </div>
+      <canvas id="canvas" hidden></canvas>
+    </section>
+
+    <details class="card">
+      <summary>Or paste an export link</summary>
+      <p class="muted small">Accepts a full <code>otpauth-migration://</code> link or a single <code>otpauth://</code> key.</p>
+      <textarea id="link-input" rows="4" spellcheck="false"
+        placeholder="otpauth-migration://offline?data=..."></textarea>
+      <div class="actions">
+        <button type="button" id="decode-link" class="secondary">Decode link</button>
+      </div>
+    </details>
+
+    <p id="status" class="status" role="alert" hidden></p>
+
+    <section class="card" id="result" aria-labelledby="result-title" hidden>
+      <h2 id="result-title">2. Review and download</h2>
+      <p id="summary" class="summary"></p>
+      <label class="toggle">
+        <input type="checkbox" id="show-secrets">
+        Show secrets
+      </label>
+      <div id="entries" class="entries masked"></div>
+      <div class="actions">
+        <button type="button" id="download" class="primary">Download sym2fa-keys.txt</button>
+        <button type="button" id="copy" class="secondary">Copy TXT</button>
+        <button type="button" id="reset" class="ghost">Start over</button>
+      </div>
+      <p id="unsupported-note" class="muted small" hidden></p>
+    </section>
+
+    <section class="card warning">
+      <h2>Before you continue</h2>
+      <ul>
+        <li>Everything runs in your browser. The QR code and the keys are never uploaded to a server.</li>
+        <li>The TXT contains your secrets: keep it only as long as needed and delete it afterwards.</li>
+        <li>sym2fa generates <strong>SHA1 codes with 6 or 8 digits</strong>. Accounts using SHA256/SHA512/MD5 are not included.</li>
+      </ul>
+    </section>
+
+    <section class="card install">
+      <h2>3. Install the TXT on the phone</h2>
+      <ol>
+        <li>Copy <code>sym2fa-keys.txt</code> to the phone (USB, Bluetooth or memory card).</li>
+        <li>Open <strong>sym2fa → Import TXT</strong>, choose the drive and the file.</li>
+        <li>Compatible keys are added to the list. Duplicates are skipped.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <p>sym2fa is a fork of <a href="https://github.com/baumschubser/hotpants">Hotpants</a>.
+      QR decoding by <a href="https://github.com/cozmo/jsQR">jsQR</a> (Apache-2.0).</p>
+  </footer>
+
+  <script src="vendor/jsQR.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
