@@ -2,97 +2,164 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Convert a Google Authenticator export QR into a TXT key file for sym2fa.">
-  <title>sym2fa key export</title>
+  <meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Extract the 2FA keys from Google Authenticator or any otpauth export and turn them into a TXT file for sym2fa.">
+  <title>sym2fa · 2FA to your phone</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="hero">
-    <p class="brand">resymbian</p>
-    <h1>sym2fa</h1>
-    <p class="lead">Move your Google Authenticator accounts to sym2fa without typing secrets.</p>
-  </header>
-
-  <main>
-    <section class="card" aria-labelledby="scan-title">
-      <h2 id="scan-title">1. Scan the export QR</h2>
-      <p class="muted">
-        In Google Authenticator: <strong>Transfer accounts → Export accounts</strong>.
-        If the export shows several QR codes, scan them one after another; the
-        accounts are added together.
+  <div class="app">
+    <header class="hero">
+      <img class="logo" src="https://hosted.inled.es/cdn/resymbian-logo-symbian-horizontal.png"
+           alt="resymbian" width="132" height="28">
+      <h1>Your 2FA codes,<br>out of the app.</h1>
+      <p class="lead">
+        Scan the export QR from <strong>Google Authenticator</strong> — or any app that
+        exports <code>otpauth://</code> keys — and get a TXT file that
+        <strong>sym2fa</strong> can read on your Symbian phone.
       </p>
-      <div class="actions">
-        <button type="button" id="scan-button" class="primary">Open camera</button>
-        <label class="button file-button">
+    </header>
+
+    <main class="home">
+      <div class="cta">
+        <button type="button" id="open-camera" class="btn primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.2-1.6A2 2 0 0 1 11 3.6h2a2 2 0 0 1 1.6.8L15.8 6h1.7A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5Z"/><circle cx="12" cy="12.3" r="3.4"/></svg>
+          Scan QR code
+        </button>
+        <label class="btn secondary file-button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16.5V4.8m0 0L7.8 9M12 4.8 16.2 9"/><path d="M5 15.5v2.2A2.3 2.3 0 0 0 7.3 20h9.4a2.3 2.3 0 0 0 2.3-2.3v-2.2"/></svg>
           Upload an image
           <input type="file" id="file-input" accept="image/*">
         </label>
       </div>
-      <p class="muted small">
-        Camera access requires a secure context: this page is served over HTTPS
-        by GitHub Pages, or you can use <code>localhost</code> during development.
-      </p>
-      <div id="camera-wrap" class="camera-wrap" hidden>
-        <video id="camera" playsinline autoplay muted></video>
-        <p class="muted small">Point the camera at the QR code. It is detected automatically.</p>
-        <button type="button" id="stop-button" class="ghost">Stop camera</button>
-      </div>
-      <canvas id="canvas" hidden></canvas>
-    </section>
 
-    <details class="card">
-      <summary>Or paste an export link</summary>
-      <p class="muted small">Accepts a full <code>otpauth-migration://</code> link or a single <code>otpauth://</code> key.</p>
-      <textarea id="link-input" rows="4" spellcheck="false"
-        placeholder="otpauth-migration://offline?data=..."></textarea>
-      <div class="actions">
-        <button type="button" id="decode-link" class="secondary">Decode link</button>
-      </div>
-    </details>
+      <button type="button" id="open-paste" class="link-btn">Or paste an export link</button>
 
-    <p id="status" class="status" role="alert" hidden></p>
-
-    <section class="card" id="result" aria-labelledby="result-title" hidden>
-      <h2 id="result-title">2. Review and download</h2>
-      <p id="summary" class="summary"></p>
-      <label class="toggle">
-        <input type="checkbox" id="show-secrets">
-        Show secrets
-      </label>
-      <div id="entries" class="entries masked"></div>
-      <div class="actions">
-        <button type="button" id="download" class="primary">Download sym2fa-keys.txt</button>
-        <button type="button" id="copy" class="secondary">Copy TXT</button>
-        <button type="button" id="reset" class="ghost">Start over</button>
-      </div>
-      <p id="unsupported-note" class="muted small" hidden></p>
-    </section>
-
-    <section class="card warning">
-      <h2>Before you continue</h2>
-      <ul>
-        <li>Everything runs in your browser. The QR code and the keys are never uploaded to a server.</li>
-        <li>The TXT contains your secrets: keep it only as long as needed and delete it afterwards.</li>
-        <li>sym2fa generates <strong>SHA1 codes with 6 or 8 digits</strong>. Accounts using SHA256/SHA512/MD5 are not included.</li>
+      <ul class="facts">
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.4c0 4.3 2.9 8.2 7 9.6 4.1-1.4 7-5.3 7-9.6V6Z"/><path d="m9.2 12.2 2 2 3.7-3.9"/></svg>
+          Decoded on this device — the QR and your secrets are never uploaded.
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5L19 8v12.5H7Z"/><path d="M14 3.5V8h5"/></svg>
+          One <code>otpauth://</code> per line, ready for <strong>sym2fa → Import TXT</strong>.
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16M4 12h16M4 16.5h10"/></svg>
+          Several QR codes in the export? Scan them one after another; they add up.
+        </li>
       </ul>
-    </section>
+    </main>
 
-    <section class="card install">
-      <h2>3. Install the TXT on the phone</h2>
-      <ol>
-        <li>Copy <code>sym2fa-keys.txt</code> to the phone (USB, Bluetooth or memory card).</li>
-        <li>Open <strong>sym2fa → Import TXT</strong>, choose the drive and the file.</li>
-        <li>Compatible keys are added to the list. Duplicates are skipped.</li>
+    <section class="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it goes</h2>
+      <ol class="steps">
+        <li><span class="dot">1</span><div><strong>Export in the app</strong><p>Google Authenticator → Transfer accounts → Export accounts.</p></div></li>
+        <li><span class="dot">2</span><div><strong>Read the QR</strong><p>Camera or a screenshot. Repeat it if the export has several codes.</p></div></li>
+        <li><span class="dot">3</span><div><strong>Send the TXT to the phone</strong><p>USB, Bluetooth or memory card, then Import TXT in sym2fa.</p></div></li>
       </ol>
+      <p class="fineprint">
+        sym2fa generates <strong>SHA1 codes with 6 or 8 digits</strong>. Accounts using
+        SHA256, SHA512 or MD5 stay in the original app and are listed as not compatible.
+      </p>
     </section>
-  </main>
 
-  <footer>
-    <p>sym2fa is a fork of <a href="https://github.com/baumschubser/hotpants">Hotpants</a>.
-      QR decoding by <a href="https://github.com/cozmo/jsQR">jsQR</a> (Apache-2.0).</p>
-  </footer>
+    <footer class="footer">
+      <p>sym2fa is a fork of <a href="https://github.com/baumschubser/hotpants">Hotpants</a> ·
+        QR decoding by <a href="https://github.com/cozmo/jsQR">jsQR</a> (Apache-2.0)</p>
+    </footer>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+
+  <section class="sheet" id="camera-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="camera-title" aria-hidden="true">
+    <div class="drag-handle" data-drag><span></span></div>
+    <div class="sheet-head" data-drag>
+      <p class="sheet-eyebrow">Scan</p>
+      <h2 id="camera-title">Point at the export QR</h2>
+    </div>
+    <div class="sheet-body">
+      <div class="camera-frame">
+        <video id="camera" playsinline autoplay muted></video>
+        <div class="reticle" aria-hidden="true"></div>
+      </div>
+      <p class="sheet-note" id="camera-note">Hold the phone steady and fill the frame with the code. It is read automatically.</p>
+      <div class="sheet-actions">
+        <button type="button" id="close-camera" class="btn ghost">Cancel</button>
+        <button type="button" id="view-keys" class="btn secondary" hidden>
+          View keys <span class="count" id="keys-count">0</span>
+        </button>
+      </div>
+    </div>
+    <canvas id="canvas" hidden></canvas>
+  </section>
+
+  <section class="sheet" id="paste-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="paste-title" aria-hidden="true">
+    <div class="drag-handle" data-drag><span></span></div>
+    <div class="sheet-head" data-drag>
+      <p class="sheet-eyebrow">Paste</p>
+      <h2 id="paste-title">Export link</h2>
+    </div>
+    <div class="sheet-body">
+      <p class="sheet-note">A full <code>otpauth-migration://</code> link or a single <code>otpauth://</code> key.</p>
+      <textarea id="link-input" rows="4" spellcheck="false" placeholder="otpauth-migration://offline?data=..."></textarea>
+      <div class="sheet-actions">
+        <button type="button" id="close-paste" class="btn ghost">Cancel</button>
+        <button type="button" id="decode-link" class="btn primary">Decode</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sheet sheet-tall" id="result-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="result-title" aria-hidden="true">
+    <div class="drag-handle" data-drag><span></span></div>
+    <div class="result-top">
+      <div class="result-top-row">
+        <div class="result-titles" data-drag>
+          <p class="sheet-eyebrow">Ready</p>
+          <h2 id="result-title">Your keys</h2>
+        </div>
+        <div class="result-buttons">
+          <button type="button" id="download" class="btn primary compact">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10.2m0 0 3.9-3.9M12 14.7l-3.9-3.9"/><path d="M5 17.4V19h14v-1.6"/></svg>
+            Save
+          </button>
+          <button type="button" id="copy" class="btn secondary compact">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="11" rx="2"/><path d="M15 6.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h.5"/></svg>
+            Copy
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="result-scroll">
+      <p id="summary" class="summary"></p>
+      <p id="unsupported-note" class="sheet-note warning" hidden></p>
+
+      <div class="list-head">
+        <span id="accounts-label" class="list-label">Accounts</span>
+        <label class="switch">
+          <input type="checkbox" id="show-secrets">
+          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          Show secrets
+        </label>
+      </div>
+
+      <div id="entries" class="entries masked" role="list" aria-labelledby="accounts-label"></div>
+
+      <p class="fineprint">
+        Keep the TXT only as long as you need it and delete it afterwards.
+        Drag this sheet down to start over.
+      </p>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/jsQR.js"></script>
   <script type="module" src="app.js"></script>

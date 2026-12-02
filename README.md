@@ -22,9 +22,9 @@ analytics.
 
 ## Camera access needs HTTPS
 
-Browsers only allow `getUserMedia` in a secure context. The GitHub Pages
-deployment is HTTPS, so the camera works there. For local development, serve
-the directory from `localhost`:
+Browsers only allow `getUserMedia` in a secure context. The production
+deployment on Cloudflare Pages is HTTPS, so the camera works there. For local
+development, serve the directory from `localhost`:
 
 ```sh
 python3 -m http.server 8000
@@ -46,16 +46,21 @@ On browsers with the native `BarcodeDetector` (Chrome on Android), the live
 camera uses it and falls back to jsQR; the rest use jsQR for every frame.
 Camera frames are scanned at up to 1400 px so dense export codes stay legible.
 
+## Layout
+
+The page is a phone column: `max-width: 430px` centred, and it stays that
+width on desktop instead of stretching. Navigation happens in bottom sheets
+that slide up from the bottom edge (camera, paste link, results); each one can
+be dragged down to dismiss, and dropping the results sheet starts over.
+The hero uses the resymbian logo from `hosted.inled.es`.
+
 ## Deployment
 
-`.github/workflows/pages.yml` assembles the static files into `_site` and
-deploys them with GitHub Pages on every push to `main`:
-
-1. Repository **Settings → Pages → Build and deployment → Source: GitHub
-   Actions**.
-2. Push to `main` (or run the workflow manually).
-
-The site is then available at `https://<owner>.github.io/Sym2FA-Web/`.
+The site is deployed with **Cloudflare Pages**, connected to this repository.
+There is no build step: the publish directory is the repository root, so
+`index.html`, `styles.css`, `app.js`, `migration.js` and `vendor/` are served
+as they are. Every push to `main` redeploys automatically. No GitHub Actions
+workflow is needed, and GitHub Pages is not used.
 
 ## Development
 

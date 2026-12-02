@@ -6,50 +6,163 @@ import {
 } from './migration.js';
 
 const $ = (id) => document.getElementById(id);
-const scanButton = $('scan-button');
-const stopButton = $('stop-button');
-const cameraWrap = $('camera-wrap');
-const video = $('camera');
-const canvas = $('canvas');
+
+const scrim = $('scrim');
+const toastBox = $('toast');
 const fileInput = $('file-input');
+const canvas = $('canvas');
+
+const cameraSheet = $('camera-sheet');
+const video = $('camera');
+const cameraNote = $('camera-note');
+const viewKeysButton = $('view-keys');
+const keysCount = $('keys-count');
+
+const pasteSheet = $('paste-sheet');
 const linkInput = $('link-input');
-const decodeLink = $('decode-link');
-const statusBox = $('status');
-const result = $('result');
+
+const resultSheet = $('result-sheet');
 const summary = $('summary');
 const entriesBox = $('entries');
 const unsupportedNote = $('unsupported-note');
 const downloadButton = $('download');
 const copyButton = $('copy');
-const resetButton = $('reset');
 const showSecrets = $('show-secrets');
+
+const sheets = {
+  camera: cameraSheet,
+  paste: pasteSheet,
+  result: resultSheet,
+};
 
 const state = {
   entries: [],
   lastBatch: null,
+  batchPending: false,
   stream: null,
   timer: null,
+  pauseTimer: null,
+  paused: false,
   detector: null,
   detectorFailures: 0,
   scanId: 0,
+  activeSheet: null,
+  cameraFound: false,
 };
 
-function showStatus(message) {
-  statusBox.textContent = message;
-  statusBox.hidden = false;
+let toastTimer = null;
+
+/* ---------------------------------------------------------------- UI bits */
+
+function showToast(message, ms = 3200) {
+  toastBox.textContent = message;
+  toastBox.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastBox.classList.remove('show'), ms);
 }
 
-function clearStatus() {
-  statusBox.hidden = true;
-  statusBox.textContent = '';
+function setCameraNote(message, isError = false) {
+  cameraNote.textContent = message;
+  cameraNote.classList.toggle('error', isError);
 }
+
+function openSheet(name) {
+  if (state.activeSheet && state.activeSheet !== name) {
+    closeSheet(state.activeSheet);
+  }
+  state.activeSheet = name;
+  const sheet = sheets[name];
+  sheet.classList.add('open');
+  sheet.setAttribute('aria-hidden', 'false');
+  scrim.classList.add('open');
+  document.body.classList.add('sheet-open');
+}
+
+function closeSheet(name) {
+  const sheet = sheets[name];
+  if (!sheet) return;
+  sheet.classList.remove('open', 'dragging');
+  sheet.style.transform = '';
+  sheet.setAttribute('aria-hidden', 'true');
+  if (name === 'camera') stopCamera();
+  if (state.activeSheet === name) state.activeSheet = null;
+  if (!state.activeSheet) {
+    scrim.classList.remove('open');
+    document.body.classList.remove('sheet-open');
+  }
+}
+
+/* ------------------------------------------------------------- bottom sheet drag */
+
+function setupDrag(sheet, onDismiss) {
+  let dragging = false;
+  let startY = 0;
+  let dy = 0;
+  let startedAt = 0;
+
+  for (const handle of sheet.querySelectorAll('[data-drag]')) {
+    handle.addEventListener('pointerdown', (event) => {
+      if (!sheet.classList.contains('open') || event.button > 0) return;
+      dragging = true;
+      startY = event.clientY;
+      dy = 0;
+      startedAt = performance.now();
+      sheet.classList.add('dragging');
+      handle.setPointerCapture(event.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      dy = Math.max(0, event.clientY - startY);
+      sheet.style.transform = `translateY(${dy}px)`;
+    });
+
+    const finish = () => {
+      if (!dragging) return;
+      dragging = false;
+      const quickFlick = dy > 28 && performance.now() - startedAt < 260;
+      sheet.classList.remove('dragging');
+      sheet.style.transform = '';
+      if (dy > 110 || quickFlick) onDismiss();
+    };
+
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  }
+}
+
+setupDrag(cameraSheet, () => dismissCamera());
+setupDrag(pasteSheet, () => closeSheet('paste'));
+setupDrag(resultSheet, () => dismissResults());
+
+function dismissCamera() {
+  // Nothing is lost if a code was read in this camera session, so land on the
+  // results instead of dropping them. Otherwise just close.
+  if (state.cameraFound && state.entries.length > 0) {
+    showResults();
+    return;
+  }
+  closeSheet('camera');
+}
+
+function dismissResults() {
+  const pending = state.batchPending;
+  const kept = state.entries.length;
+  closeSheet('result');
+  if (pending) {
+    showToast(`${kept} account(s) kept. Scan the next code to add the rest.`, 4200);
+  } else {
+    resetAll();
+  }
+}
+
+/* --------------------------------------------------------------- decoding */
 
 function entryKey(entry) {
   return `${entry.secret}|${entry.issuer}|${entry.name}|${entry.type}|${entry.counter}`;
 }
 
 function ingest(decoded) {
-  clearStatus();
   const known = new Set(state.entries.map(entryKey));
   let added = 0;
   for (const entry of decoded.entries) {
@@ -61,92 +174,18 @@ function ingest(decoded) {
     }
   }
   state.lastBatch = decoded;
-  render();
-  if (added === 0) {
-    showStatus('That QR code is already included. If the export has several, scan the next one.');
-  }
-}
-
-function render() {
-  result.hidden = false;
-  entriesBox.replaceChildren();
-
-  const supported = state.entries.filter((e) => e.supported);
-  const skipped = state.entries.length - supported.length;
-  const batch = state.lastBatch;
-  const batchInfo = batch && batch.batchSize > 1
-    ? ` Batch ${batch.batchIndex + 1} of ${batch.batchSize}.`
-    : '';
-  summary.textContent =
-    `${state.entries.length} account(s) found; ${supported.length} will be included in the TXT.${batchInfo}`;
-
-  for (const entry of state.entries) {
-    entriesBox.appendChild(renderEntry(entry));
-  }
-
-  downloadButton.disabled = supported.length === 0;
-  copyButton.disabled = supported.length === 0;
-
-  if (skipped > 0) {
-    unsupportedNote.hidden = false;
-    unsupportedNote.textContent =
-      `${skipped} account(s) cannot be used in sym2fa because they are not SHA1 with 6/8 digits. ` +
-      'They remain in Google Authenticator; another app can export them.';
-  } else {
-    unsupportedNote.hidden = true;
-  }
-}
-
-function renderEntry(entry) {
-  const card = document.createElement('article');
-  card.className = 'entry' + (entry.supported ? '' : ' unsupported');
-
-  const head = document.createElement('div');
-  head.className = 'entry-head';
-  const name = document.createElement('span');
-  name.className = 'entry-name';
-  name.textContent = entryLabel(entry);
-  const badge = document.createElement('span');
-  badge.className = 'badge';
-  badge.textContent = entry.supported ? `${entry.type} · ${entry.digits} digits` : 'Not compatible';
-  head.append(name, badge);
-
-  const dl = document.createElement('dl');
-  addRow(dl, 'Type', entry.type);
-  addRow(dl, 'Algorithm', entry.algorithm);
-  addRow(dl, 'Digits', String(entry.digits || '—'));
-  if (entry.type === 'HOTP') addRow(dl, 'Counter', String(entry.counter || 0));
-  if (!entry.supported && entry.reason) addRow(dl, 'Reason', entry.reason);
-
-  const secretRow = document.createElement('div');
-  secretRow.className = 'secret-row';
-  const label = document.createElement('span');
-  label.textContent = 'Secret: ';
-  const secret = document.createElement('code');
-  secret.className = 'secret';
-  secret.textContent = entry.secret || '—';
-  secretRow.append(label, secret);
-
-  card.append(head, dl, secretRow);
-  return card;
-}
-
-function addRow(dl, term, value) {
-  const dt = document.createElement('dt');
-  dt.textContent = term;
-  const dd = document.createElement('dd');
-  dd.textContent = value;
-  dl.append(dt, dd);
+  return added;
 }
 
 function handleText(text) {
   const value = String(text || '').trim();
   if (!value) {
-    showStatus('No link was found in the QR code.');
+    reportProblem('No link was found in that QR code.');
     return false;
   }
+
+  let decoded;
   try {
-    let decoded;
     if (/^otpauth-migration:/i.test(value)) {
       decoded = decodeMigrationUri(value);
     } else if (/^otpauth:\/\//i.test(value)) {
@@ -160,27 +199,156 @@ function handleText(text) {
     } else {
       throw new Error('This QR code is not a Google Authenticator export.');
     }
-    ingest(decoded);
-    return true;
   } catch (error) {
-    showStatus(error && error.message ? error.message : String(error));
+    reportProblem(error && error.message ? error.message : String(error));
     return false;
+  }
+
+  const added = ingest(decoded);
+  const batchLeft = decoded.batchSize > 1 && decoded.batchIndex + 1 < decoded.batchSize;
+  state.batchPending = batchLeft;
+  if (state.activeSheet === 'camera') state.cameraFound = true;
+
+  if (state.activeSheet === 'camera' && batchLeft) {
+    setCameraNote(
+      `${state.entries.length} account(s) ready. Scan QR ${decoded.batchIndex + 2} of ${decoded.batchSize}.`,
+    );
+    pauseScan(1600);
+    return true;
+  }
+
+  if (state.activeSheet === 'camera' && added === 0) {
+    showToast('That code was already added. Scan the next one.');
+    pauseScan(1200);
+    return true;
+  }
+
+  showResults();
+  return true;
+}
+
+function reportProblem(message) {
+  if (state.activeSheet === 'camera') {
+    setCameraNote(message, true);
+    pauseScan(900);
+  } else {
+    showToast(message, 5000);
   }
 }
 
+/* ---------------------------------------------------------------- results */
+
+function showResults() {
+  render();
+  closeSheet('camera');
+  closeSheet('paste');
+  openSheet('result');
+}
+
+function render() {
+  entriesBox.replaceChildren();
+
+  const supported = state.entries.filter((entry) => entry.supported);
+  const skipped = state.entries.length - supported.length;
+  const batch = state.lastBatch;
+  const batchInfo = batch && batch.batchSize > 1
+    ? ` Batch ${batch.batchIndex + 1} of ${batch.batchSize}.`
+    : '';
+  summary.textContent =
+    `${state.entries.length} account(s) found · ${supported.length} compatible with sym2fa.${batchInfo}`;
+
+  for (const entry of state.entries) {
+    entriesBox.appendChild(renderEntry(entry));
+  }
+
+  downloadButton.disabled = supported.length === 0;
+  copyButton.disabled = supported.length === 0;
+
+  if (skipped > 0) {
+    unsupportedNote.hidden = false;
+    unsupportedNote.textContent =
+      `${skipped} account(s) cannot be used in sym2fa because they are not SHA1 with 6/8 digits. ` +
+      'They stay in Google Authenticator; another app can export them.';
+  } else {
+    unsupportedNote.hidden = true;
+  }
+
+  keysCount.textContent = String(state.entries.length);
+  viewKeysButton.hidden = state.entries.length === 0;
+}
+
+function renderEntry(entry) {
+  const card = document.createElement('article');
+  card.className = 'entry' + (entry.supported ? '' : ' unsupported');
+  card.setAttribute('role', 'listitem');
+
+  const head = document.createElement('div');
+  head.className = 'entry-head';
+
+  const label = entryLabel(entry);
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.textContent = (entry.issuer || entry.name || '?').trim().charAt(0) || '?';
+
+  const name = document.createElement('span');
+  name.className = 'entry-name';
+  name.textContent = label;
+
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = entry.supported ? `${entry.type} · ${entry.digits} digits` : 'Not compatible';
+
+  head.append(avatar, name, badge);
+
+  const dl = document.createElement('dl');
+  addRow(dl, 'Type', entry.type);
+  addRow(dl, 'Algorithm', entry.algorithm);
+  addRow(dl, 'Digits', String(entry.digits || '—'));
+  if (entry.type === 'HOTP') addRow(dl, 'Counter', String(entry.counter || 0));
+  if (!entry.supported && entry.reason) addRow(dl, 'Reason', entry.reason);
+
+  const secretRow = document.createElement('div');
+  secretRow.className = 'secret-row';
+  secretRow.append('Secret ');
+  const secret = document.createElement('code');
+  secret.className = 'secret';
+  secret.textContent = entry.secret || '—';
+  secretRow.append(secret);
+
+  card.append(head, dl, secretRow);
+  return card;
+}
+
+function addRow(dl, term, value) {
+  const dt = document.createElement('dt');
+  dt.textContent = term;
+  const dd = document.createElement('dd');
+  dd.textContent = value;
+  dl.append(dt, dd);
+}
+
+/* ---------------------------------------------------------------- camera */
+
 function stopCamera() {
   state.scanId++;
-  if (state.timer) {
-    clearTimeout(state.timer);
-    state.timer = null;
-  }
+  state.paused = false;
+  clearTimeout(state.timer);
+  clearTimeout(state.pauseTimer);
+  state.timer = null;
+  state.pauseTimer = null;
   if (state.stream) {
     for (const track of state.stream.getTracks()) track.stop();
     state.stream = null;
   }
   video.srcObject = null;
-  cameraWrap.hidden = true;
-  scanButton.disabled = false;
+  setCameraNote('Hold the phone steady and fill the frame with the code. It is read automatically.');
+}
+
+function pauseScan(ms) {
+  state.paused = true;
+  clearTimeout(state.pauseTimer);
+  state.pauseTimer = setTimeout(() => { state.paused = false; }, ms);
 }
 
 async function findQrDetector() {
@@ -195,16 +363,17 @@ async function findQrDetector() {
 }
 
 async function startCamera() {
-  clearStatus();
   if (!window.isSecureContext) {
-    showStatus('Camera access requires HTTPS (or localhost). Serve this page over HTTPS, ' +
-      'or use "Upload an image" instead.');
+    setCameraNote('The camera needs HTTPS. Upload a screenshot instead — it works the same.', true);
     return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showStatus('This browser does not expose the camera. Use "Upload an image" or paste the link.');
+    setCameraNote('This browser does not expose the camera. Upload an image instead.', true);
     return;
   }
+
+  setCameraNote('Asking for camera permission…');
+
   let stream = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -219,48 +388,57 @@ async function startCamera() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
     } catch (secondError) {
-      showStatus('Could not open the camera: ' + (secondError.message || secondError.name) +
-        '. Check the permission or upload a photo instead.');
+      setCameraNote(
+        'Could not open the camera: ' + (secondError.message || secondError.name) +
+        '. Check the permission or upload a photo instead.',
+        true,
+      );
       return;
     }
   }
+
+  // The sheet may have been closed while the permission dialog was open.
+  if (state.activeSheet !== 'camera') {
+    for (const track of stream.getTracks()) track.stop();
+    return;
+  }
+
   state.stream = stream;
+  state.cameraFound = false;
   state.detectorFailures = 0;
   state.detector = await findQrDetector();
+
   try {
     video.srcObject = stream;
     await video.play();
   } catch (error) {
     stopCamera();
-    showStatus('The camera started but the preview failed. Try uploading a photo instead.');
+    setCameraNote('The camera started but the preview failed. Upload a screenshot instead.', true);
     return;
   }
-  cameraWrap.hidden = false;
-  scanButton.disabled = true;
+
+  setCameraNote('Point at the QR. It is read automatically — no shutter needed.');
   scanFrame();
 }
 
 async function scanFrame() {
   if (!state.stream) return;
+  if (state.paused) {
+    state.timer = setTimeout(scanFrame, 220);
+    return;
+  }
+
   const scanId = state.scanId;
+  let text = null;
+
   try {
     if (state.detector) {
       const codes = await state.detector.detect(video);
       if (scanId !== state.scanId) return;
-      if (codes.length > 0 && codes[0].rawValue) {
-        const text = codes[0].rawValue;
-        stopCamera();
-        handleText(text);
-        return;
-      }
+      if (codes.length > 0 && codes[0].rawValue) text = codes[0].rawValue;
     } else if (video.readyState >= 2 && video.videoWidth > 0) {
-      const text = grabFrame(video);
+      text = grabFrame(video);
       if (scanId !== state.scanId) return;
-      if (text) {
-        stopCamera();
-        handleText(text);
-        return;
-      }
     }
   } catch (error) {
     // A frame can fail while the camera is still warming up. If the native
@@ -268,6 +446,15 @@ async function scanFrame() {
     state.detectorFailures++;
     if (state.detectorFailures > 3) state.detector = null;
   }
+
+  if (text) {
+    const handled = handleText(text);
+    if (!state.stream) return;
+    if (!handled) pauseScan(900);
+    state.timer = setTimeout(scanFrame, 240);
+    return;
+  }
+
   if (state.stream) state.timer = setTimeout(scanFrame, 200);
 }
 
@@ -292,6 +479,8 @@ function prepareCanvas(width, height) {
   return ctx;
 }
 
+/* ----------------------------------------------------------------- images */
+
 function decodeRegion(bitmap, sx, sy, sw, sh, outWidth, outHeight, rotation) {
   const ctx = prepareCanvas(outWidth, outHeight);
   ctx.save();
@@ -307,13 +496,13 @@ function decodeRegion(bitmap, sx, sy, sw, sh, outWidth, outHeight, rotation) {
 }
 
 async function scanImage(file) {
-  clearStatus();
-  showStatus('Reading the image…');
+  showToast('Reading the image…', 1600);
+
   let bitmap;
   try {
     bitmap = await loadBitmap(file);
   } catch (error) {
-    showStatus('This image format could not be opened. Try a PNG or JPEG photo.');
+    showToast('This image format could not be opened. Try a PNG or JPEG photo.', 5000);
     return;
   }
 
@@ -370,8 +559,7 @@ async function scanImage(file) {
     if (bitmap.close) bitmap.close();
   }
 
-  showStatus('No QR code could be read from this image. Use a sharp, straight photo of the ' +
-    'whole QR with good light, or upload a screenshot of the export screen.');
+  showToast('No QR code could be read from this image. Use a sharp, straight photo of the whole QR.', 6000);
 }
 
 function nextTask() {
@@ -401,8 +589,24 @@ function loadImageElement(file) {
   });
 }
 
+/* ------------------------------------------------------------------ export */
+
 function currentTxt() {
   return buildTxt(state.entries);
+}
+
+function resetAll() {
+  state.entries = [];
+  state.lastBatch = null;
+  state.batchPending = false;
+  linkInput.value = '';
+  fileInput.value = '';
+  showSecrets.checked = false;
+  entriesBox.classList.add('masked');
+  entriesBox.replaceChildren();
+  summary.textContent = '';
+  viewKeysButton.hidden = true;
+  keysCount.textContent = '0';
 }
 
 function downloadTxt() {
@@ -415,47 +619,72 @@ function downloadTxt() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  showToast('sym2fa-keys.txt saved.');
 }
 
 async function copyTxt() {
   try {
     await navigator.clipboard.writeText(currentTxt());
-    showStatus('TXT copied to the clipboard.');
+    showToast('TXT copied to the clipboard.');
   } catch (error) {
-    showStatus('Could not copy. Download the file or select the text manually.');
+    showToast('Could not copy. Use Save and send the file instead.', 4600);
   }
 }
 
-function resetAll() {
-  stopCamera();
-  state.entries = [];
-  state.lastBatch = null;
-  result.hidden = true;
-  linkInput.value = '';
-  fileInput.value = '';
-  showSecrets.checked = false;
-  entriesBox.classList.add('masked');
-  clearStatus();
-}
+/* -------------------------------------------------------------- listeners */
 
-scanButton.addEventListener('click', startCamera);
-stopButton.addEventListener('click', stopCamera);
+$('open-camera').addEventListener('click', () => {
+  state.cameraFound = false;
+  openSheet('camera');
+  startCamera();
+});
+
+$('close-camera').addEventListener('click', dismissCamera);
+viewKeysButton.addEventListener('click', showResults);
+
+$('open-paste').addEventListener('click', () => {
+  openSheet('paste');
+  setTimeout(() => linkInput.focus(), 360);
+});
+
+$('close-paste').addEventListener('click', () => closeSheet('paste'));
+
+$('decode-link').addEventListener('click', () => {
+  if (handleText(linkInput.value)) {
+    linkInput.value = '';
+    if (state.activeSheet === 'paste') showResults();
+  }
+});
+
+scrim.addEventListener('click', () => {
+  if (state.activeSheet === 'camera') dismissCamera();
+  else if (state.activeSheet === 'result') dismissResults();
+  else if (state.activeSheet === 'paste') closeSheet('paste');
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !state.activeSheet) return;
+  if (state.activeSheet === 'camera') dismissCamera();
+  else if (state.activeSheet === 'result') dismissResults();
+  else if (state.activeSheet === 'paste') closeSheet('paste');
+});
+
 fileInput.addEventListener('change', () => {
   if (fileInput.files && fileInput.files[0]) {
-    stopCamera();
+    closeSheet('camera');
     scanImage(fileInput.files[0]);
   }
 });
-decodeLink.addEventListener('click', () => {
-  if (handleText(linkInput.value)) linkInput.value = '';
-});
+
 downloadButton.addEventListener('click', downloadTxt);
 copyButton.addEventListener('click', copyTxt);
-resetButton.addEventListener('click', resetAll);
+
 showSecrets.addEventListener('change', () => {
   entriesBox.classList.toggle('masked', !showSecrets.checked);
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopCamera();
+  if (!document.hidden) return;
+  if (state.activeSheet === 'camera') closeSheet('camera');
+  else stopCamera();
 });
