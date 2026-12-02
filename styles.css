@@ -78,7 +78,8 @@ body.sheet-open { overflow: hidden; }
 .hero { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 
 .logo {
-  height: 26px;
+  align-self: center;
+  height: 44px;
   width: auto;
   margin-bottom: 6px;
   opacity: 0.92;
@@ -196,8 +197,9 @@ code {
   line-height: 1.45;
 }
 
-.facts li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; }
+.facts li { display: flex; gap: 10px; align-items: flex-start; }
 .facts svg {
+  flex: none;
   width: 18px;
   height: 18px;
   margin-top: 1px;
